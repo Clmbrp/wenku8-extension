@@ -35,9 +35,8 @@ internal class WenkuWebViewRecovery(private val origin: HttpUrl, private val clo
     fun loginSelected(): Boolean = manualLogin?.elapsedNow()?.let { it < 10.minutes } == true
 
     @Synchronized
-    fun toggleLogin(): Boolean {
-        manualLogin = if (loginSelected()) null else clock.markNow()
-        return manualLogin != null
+    fun setLoginSelected(selected: Boolean) {
+        manualLogin = if (selected) clock.markNow() else null
     }
 
     @Synchronized
@@ -75,6 +74,7 @@ internal class WenkuWebViewRecovery(private val origin: HttpUrl, private val clo
     private fun browserPage(url: HttpUrl): HttpUrl? {
         if (!url.hasWenkuOrigin(origin) || url.queryParameterNames.any { it.startsWith("__cf", ignoreCase = true) }) return null
         return when (val path = url.encodedPath) {
+            PROFILE, SHELF, TAGS_PATH -> home.resolve(path)
             WenkuBrowse.SEARCH, WenkuBrowse.SEARCH_FORM -> home.resolve(WenkuBrowse.SEARCH_FORM)
             WenkuBrowse.TOPLIST -> {
                 val sort = url.queryParameter("sort")?.takeIf { it == "allvisit" || it == "lastupdate" } ?: return null

@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.extension.zh.wenku8
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -16,10 +18,86 @@ internal class WenkuBrowse(
     private val pages: WenkuPages,
     private val origin: HttpUrl,
     private val diagnostics: WenkuDiagnostics? = null,
+    private val saveTags: (List<String>) -> Unit = {},
 ) {
     private data class SearchContinuation(val url: HttpUrl, val previousBook: WenkuBook)
 
     private val searchLinks = LinkedHashMap<Pair<String, Int>, SearchContinuation>(16, 0.75f, true)
+
+    suspend fun refreshTags(): Int {
+        val document = pages.get("$TAGS_PATH?charset=gbk", retryOnRateLimit = false)
+        if (document.location().siteUrl().encodedPath != TAGS_PATH) structure("网站未返回标签目录")
+        val tags = wenkuSiteTags(document, origin)
+        if (tags.isEmpty()) structure("未识别到原站标签，已保留原列表")
+        saveTags(tags)
+        return tags.size
+    }
+
+    suspend fun tagged(page: Int, tag: String, mode: Int): WenkuBookPage {
+        require(page > 0 && mode in 0..3 && validWenkuTag(tag))
+        val encoded = URLEncoder.encode(tag, GBK.name())
+        val document = pages.get("$TAGS_PATH?t=$encoded&v=$mode&page=$page&charset=gbk")
+        val result = listing(document, page, isSearch = false) {
+            it.encodedPath == TAGS_PATH && (it.gbkQueryParameter("t") == tag || it.queryParameter("t") == tag) &&
+                (it.queryParameter("v") ?: "0") == mode.toString()
+        } ?: structure("该标签下没有可识别的作品，请尝试其他标签或查看方式")
+        val tags = wenkuSiteTags(document, origin)
+        // Result pages can also contain just a link to the current tag.
+        if (tags.size >= 10 && tag in tags) saveTags(tags)
+        return result
+    }
+
+    suspend fun filtered(page: Int, query: String, onShelf: Boolean, tag: String?, mode: Int): WenkuBookPage {
+        require(page > 0)
+        if (!onShelf) {
+            return when {
+                query.isNotBlank() -> search(page, query)
+                tag != null -> tagged(page, tag, mode)
+                else -> popular(page)
+            }
+        }
+        if (tag == null && query.isBlank()) return shelf(page)
+
+        val books = shelfItems().map { it.book }.filter { it.title.contains(query.trim(), ignoreCase = true) }
+        if (tag == null || books.isEmpty()) return WenkuBookPage(books)
+        return taggedShelf(page, books.mapTo(mutableSetOf()) { it.path }, tag, mode)
+    }
+
+    // Only cache public tag pages. Recheck the current account's shelf for each request.
+    private val tagPages = LinkedHashMap<Triple<String, Int, Int>, CachedTagPage>(16, 0.75f, true)
+    private data class CachedTagPage(val result: WenkuBookPage, val since: kotlin.time.TimeMark)
+
+    private suspend fun shelfTagPage(page: Int, tag: String, mode: Int): WenkuBookPage {
+        val key = Triple(tag, mode, page)
+        synchronized(tagPages) {
+            tagPages[key]?.takeIf { it.since.elapsedNow().inWholeSeconds < 300 }?.let { return it.result }
+        }
+        val result = tagged(page, tag, mode)
+        synchronized(tagPages) {
+            tagPages[key] = CachedTagPage(result, kotlin.time.TimeSource.Monotonic.markNow())
+            if (tagPages.size > 256) tagPages.remove(tagPages.keys.first())
+        }
+        return result
+    }
+
+    private suspend fun taggedShelf(page: Int, remaining: MutableSet<String>, tag: String, mode: Int): WenkuBookPage {
+        var remotePage = 1
+        var matchedPages = 0
+        var previous: WenkuBook? = null
+        while (remaining.isNotEmpty()) {
+            val result = shelfTagPage(remotePage, tag, mode)
+            val matches = result.books.filter { remaining.remove(it.path) }
+            if (matches.isNotEmpty()) {
+                matchedPages++
+                if (matchedPages == page) return WenkuBookPage(matches, result.next.takeIf { remaining.isNotEmpty() })
+                previous = matches.first()
+            }
+            if (!result.hasNextPage) break
+            remotePage++
+        }
+        // As with search, Mihon rejects an empty append and deduplicates the previous URL.
+        return WenkuBookPage(listOfNotNull(previous))
+    }
 
     suspend fun popular(page: Int): WenkuBookPage = ranking(page, "allvisit")
 
@@ -43,6 +121,62 @@ internal class WenkuBrowse(
         } ?: structure("未识别到排行榜书目，网站结构可能已变化")
         pages.confirmPage(document, path)
         return result
+    }
+
+    private val shelfLock = Mutex()
+
+    suspend fun shelf(page: Int): WenkuBookPage {
+        val (items, next) = shelfPage(page)
+        return WenkuBookPage(items.map { it.book }, next)
+    }
+
+    private suspend fun shelfPage(page: Int): Pair<List<ShelfItem>, HttpUrl?> {
+        require(page > 0)
+        val path = "$SHELF?classid=0" + if (page == 1) "" else "&page=$page"
+        val document = pages.get(path)
+        val url = document.location().siteUrl()
+        if (url.encodedPath != SHELF || (url.queryParameter("classid") ?: "0") != "0" || (url.queryParameter("page") ?: "1") != page.toString()) {
+            structure("网站返回了非预期的书架页面")
+        }
+        val books = wenkuShelfItems(document, origin)
+        val next = nextPage(document, url, page) {
+            it.encodedPath == SHELF && (it.queryParameter("classid") ?: "0") == "0"
+        }
+        return books to next
+    }
+
+    suspend fun shelfItems(): List<ShelfItem> = buildList {
+        for (page in 1..30) {
+            val (items, next) = shelfPage(page)
+            addAll(items)
+            if (next == null) return@buildList
+        }
+        structure("书架分页过多，请在原站管理")
+    }
+
+    suspend fun changeShelf(item: ShelfItem, remove: Boolean, account: String): String = shelfLock.withLock {
+        pages.requireShelfWrite()
+        val before = shelfItems()
+        val current = before.singleOrNull { it.book.path == item.book.path }
+        if (remove) {
+            if (item.record == null || current?.record != item.record || before.count { it.record == item.record } != 1) {
+                structure("书架记录已变化或缺少记录编号，请重新选择")
+            }
+        } else if (before.any { it.book.path == item.book.path }) {
+            return@withLock "该书已在云书架中"
+        }
+        if (profile() != account) structure("账号已变化，请重新选择")
+        pages.writeShelf(item, remove)
+        val after = shelfItems()
+        if (profile() != account || after.any { it.book.path == item.book.path } == remove) {
+            structure("未能确认修改结果，请刷新云书架核对")
+        }
+        if (remove) "已从云书架移除" else "已加入云书架"
+    }
+
+    suspend fun profile(): String? {
+        val document = pages.get("$PROFILE?charset=gbk", retryOnRateLimit = false)
+        return if (document.location().siteUrl().encodedPath == PROFILE) wenkuProfileName(document) else null
     }
 
     suspend fun search(page: Int, query: String): WenkuBookPage {

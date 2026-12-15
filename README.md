@@ -1,53 +1,40 @@
-# Keiyoushi Extensions
+# 轻小说文库 · Mihon 插件
 
-### Please give the repo a :star:
+独立第三方插件，首发版 v1.0.1。仅分发轻小说文库。支持搜索、标签筛选、云书架和图文阅读。
 
-| Build                                                                                                                                                                               | Need Help?                                                                                                                                              |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| [![CI](https://github.com/keiyoushi/extensions-source/actions/workflows/build_push.yml/badge.svg)](https://github.com/keiyoushi/extensions-source/actions/workflows/build_push.yml) | [![Discord](https://img.shields.io/discord/1193460528052453448.svg?label=discord&labelColor=7289da&color=2c2f33&style=flat)](https://discord.gg/3FbCpdKbdY) |
+## 安装
 
-## Usage
-**If you are new to repository/extensions, please read the [Keiyoushi Getting Started guide](https://keiyoushi.github.io/docs/guides/getting-started#adding-the-extension-repo) first.**
+发布到 GitHub 的 `repo` 分支后，在 Mihon 的插件仓库管理页添加以下地址，刷新插件列表，搜索「轻小说文库」。
 
-* You can add our repo by visiting the [Keiyoushi Website](https://keiyoushi.github.io/add-repo)
-* Otherwise, copy & paste the following URL: https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json
+```text
+https://raw.githubusercontent.com/Clmbrp/wenku8-extension/repo/index.min.json
+```
 
-## Requests
+也可将签名 APK 传到手机后直接打开安装。最低系统为 Android 8.0。插件标记为混合内容，列表可见性受宿主内容偏好影响。
 
-To request a new source or bug fix, [create an issue](https://github.com/keiyoushi/extensions-source/issues/new/choose).
+首次从测试签名切换时，请先备份书架，卸载旧版轻小说文库插件，保留 Mihon，然后安装正式包。包名和图源 ID 保持不变。正式签名证书 SHA-256 为
 
-Please note that creating an issue does not mean that the source will be added or fixed in a timely
-fashion, because the work is volunteer-based. Some sources may also be impossible to do or prohibitively
-difficult to maintain.
+```text
+42d17314967864dfe2e7ee44a5431019d168c2e44d085a85a2e909dbd6748ebb
+```
 
-If you would like to see a request fulfilled and have the necessary skills to do so, consider contributing!
-Issues are up-for-grabs for any developer if there is no assigned user already.
+## 使用
 
-## Contributing
+在来源的 WebView 完成原站登录。筛选时勾选「云书架」即可在收藏内按标签或书名查找。云书架写入默认关闭，启用后仍需逐次确认。
 
-Contributions are welcome!
+## 构建与分发
 
-Check out the repo's [issue backlog](https://github.com/keiyoushi/extensions-source/issues) for source requests and bug reports.
+首发 APK 为 1.6.27（106027）。1.6 是 Mihon 接口版本，后续更新递增模块的 versionCode。独立发布编号 v1.0.1 用于标记发行包。
 
-## License
+发布者需妥善离线备份根目录的 signingkey.jks 和 keystore.properties，禁止上传。需要 Android SDK Build Tools 37.0.0、Python 3 和项目 Gradle 环境。
 
-    Copyright 2015 Javier Tomás
+```sh
+./gradlew :src:zh:wenku8:testDebugUnitTest :src:zh:wenku8:assembleRelease
+python3 scripts/package_repo.py
+```
 
-    Licensed under the Apache License, Version 2.0 (the "License");
-    you may not use this file except in compliance with the License.
-    You may obtain a copy of the License at
+脚本核对签名、包名、来源 ID 和版本后生成 build/wenku8-v1.0.1.zip。仅将 ZIP 根目录内的文件发布至 repo 分支，保留 apk 和 icon 子目录。发布后核对公网索引、图标、APK 签名，并用正式版 Mihon 测试添加仓库、安装、搜索、阅读和升级。
 
-    http://www.apache.org/licenses/LICENSE-2.0
+## 来源与许可
 
-    Unless required by applicable law or agreed to in writing, software
-    distributed under the License is distributed on an "AS IS" BASIS,
-    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-    See the License for the specific language governing permissions and
-    limitations under the License.
-
-## Disclaimer
-
-This project does not have any affiliation with the content providers available.
-
-This project is not affiliated with Mihon/Tachiyomi. Don't ask for help about these extensions at the
-official support means of Mihon/Tachiyomi. All credits to the codebase goes to the original contributors.
+项目基于 Tachiyomi / Keiyoushi 扩展框架，详见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。站点图标取自 [Google 缓存](https://www.google.com/s2/favicons?domain=www.wenku8.net&sz=128)，与 [DuckDuckGo 缓存](https://icons.duckduckgo.com/ip3/www.wenku8.net.ico) 的图案一致。项目与 Mihon 及文库网站无官方关联。

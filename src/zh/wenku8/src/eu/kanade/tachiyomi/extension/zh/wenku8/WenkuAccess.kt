@@ -132,6 +132,9 @@ internal class WenkuPages(
     private val hasNetwork: () -> Boolean? = { null },
     hostCloudflare: Interceptor? = null,
     private val recovery: WenkuWebViewRecovery? = null,
+    private val entry: () -> WenkuEntry? = { null },
+    private val canWriteShelf: () -> Boolean = { false },
+    private val recordAccount: (Boolean) -> Unit = {},
     private val awaitCall: suspend (Call) -> Response = { it.await() },
     private val executeRequest: (suspend (Request) -> Response)? = null,
 ) {
@@ -170,6 +173,7 @@ internal class WenkuPages(
             )
         }.build()
     }
+    private val entryClient by lazy { pageClient.newBuilder().cookieJar(CookieJar.NO_COOKIES).build() }
     private val session = WenkuSession(pageClient.cookieJar)
 
     suspend fun get(path: String, retryOnRateLimit: Boolean = true, probe: Boolean = false): Document {
@@ -180,6 +184,51 @@ internal class WenkuPages(
             throw WenkuAccessException(AccessFailure.RATE_LIMITED, "网站正在限流，请稍后再检查")
         }
         return policy.page(url, null, retryOnRateLimit) { load(url, retryOnRateLimit = retryOnRateLimit, probe = probe) }
+    }
+
+    // The site implements mutations as GET. Never follow redirects or let the host replay them.
+    fun requireShelfWrite() {
+        if (!canWriteShelf()) throw WenkuAccessException(AccessFailure.FORBIDDEN, "云书架为只读，请先开启「允许修改云书架」")
+    }
+
+    suspend fun writeShelf(item: ShelfItem, remove: Boolean) {
+        requireShelfWrite()
+        val id = requireNotNull(WenkuParser.BOOK_PATH.matchEntire(item.book.path)).groupValues[1].toLong()
+        require(id > 0)
+        val path = if (remove) {
+            val record = requireNotNull(item.record)
+            require(record > 0)
+            "$SHELF?delid=$record"
+        } else {
+            "$ADD_SHELF?bid=$id"
+        }
+        val url = origin.resolve(path)!!
+        val referer = origin.resolve(if (remove) SHELF else item.book.path)!!
+        val request = Request.Builder().url(url).headers(headers).header("Referer", referer.toString())
+            .cacheControl(CacheControl.FORCE_NETWORK).build()
+        policy.exchange(searchResults = false, retryOnRateLimit = false) {
+            checkNetwork(url)
+            requireShelfWrite()
+            val sent = AtomicBoolean()
+            val once = pageClient.newBuilder().addNetworkInterceptor { chain ->
+                if (!canWriteShelf()) throw IOException("Shelf writes disabled")
+                if (!sent.compareAndSet(false, true)) throw IOException("Shelf request already sent")
+                chain.proceed(chain.request())
+            }.build()
+            val check: (Response) -> Unit = { response ->
+                if (response.code == 429) policy.limited(response.header("Retry-After"), response.header("Date"))
+                if (response.header("cf-mitigated").equals("challenge", true)) WenkuErrors.challengeRequired()
+                if (response.isRedirect) {
+                    val target = response.header("Location")?.let(url::resolve)
+                    if (target == null || !target.hasWenkuOrigin(origin) || target.encodedPath != SHELF) {
+                        throw WenkuAccessException(AccessFailure.HTTP, "原站未确认书架操作，请检查登录状态")
+                    }
+                } else {
+                    WenkuErrors.checkStatus(response.code, false)
+                }
+            }
+            executeRequest?.invoke(request)?.use(check) ?: wenkuReadResponse(once.newCall(request), check, awaitCall)
+        }
     }
 
     suspend fun searchForm(keyword: String, body: RequestBody): Document {
@@ -211,20 +260,25 @@ internal class WenkuPages(
 
     private suspend fun load(start: HttpUrl, form: RequestBody? = null, retryOnRateLimit: Boolean = true, probe: Boolean = false): Document {
         val context = currentCoroutineContext()
-        var url = start
+        val selected = if (form == null) entry() else null
+        val alternate = selected?.route(start)?.takeIf { it != start }
+        var url = alternate ?: start
         var body = form
         var stage = "redirect"
         try {
             repeat(6) { count ->
                 stage = "redirect"
-                if (!url.hasWenkuOrigin(origin)) {
+                if (url.encodedPath == ADD_SHELF || (url.encodedPath == SHELF && url.queryParameterNames.any { it !in setOf("classid", "page") })) {
+                    throw WenkuAccessException(AccessFailure.STRUCTURE, "禁止通过阅读请求修改书架")
+                }
+                if (url != alternate && !url.hasWenkuOrigin(origin)) {
                     throw WenkuAccessException(AccessFailure.STRUCTURE, "页面跳转到未验证的站点")
                 }
                 stage = "throttle"
                 val document = policy.exchange(searchResults = url.encodedPath == WenkuBrowse.SEARCH, retryOnRateLimit = retryOnRateLimit) {
                     checkNetwork(url)
                     stage = "session"
-                    val names = session.cookieNames(url)
+                    val names = if (url == alternate) emptySet() else session.cookieNames(url)
                     val hadLoginCookie = WenkuSession.LOGIN_COOKIE in names
                     diagnostics?.session(url, names)
                     stage = "request"
@@ -235,7 +289,7 @@ internal class WenkuPages(
                     } else {
                         request.post(currentBody)
                     }
-                    withResponse(request.build(), recoverChallenge = currentBody == null) { response ->
+                    withResponse(request.build(), recoverChallenge = currentBody == null, anonymous = url == alternate) { response ->
                         val challengeHeader = response.header("cf-mitigated")?.equals("challenge", true) == true
                         diagnostics?.response(url, response.code, challengeHeader)
                         stage = "response"
@@ -247,6 +301,9 @@ internal class WenkuPages(
                             val next = location?.let(url::resolve)
                                 ?: throw WenkuAccessException(AccessFailure.STRUCTURE, "页面跳转地址无效")
                             diagnostics?.redirect(next)
+                            if (url == alternate && !selected.canonicalRedirect(url, next)) {
+                                throw WenkuAccessException(AccessFailure.STRUCTURE, "备用入口跳转异常，请切回 www.wenku8.net")
+                            }
                             // A same-site login redirect already identifies the response. Avoid a second GET.
                             val isLoginTarget = next.host == origin.host && next.encodedPath == "/login.php" &&
                                 ((next.scheme == "http" && next.port == 80) || (next.scheme == "https" && next.port == origin.port))
@@ -276,7 +333,7 @@ internal class WenkuPages(
                         }
                         val bytes = source.readByteArray()
                         val charset = type?.charset(null)?.name()
-                        val document = Jsoup.parse(bytes.inputStream(), charset, url.toString())
+                        val document = Jsoup.parse(bytes.inputStream(), charset, (if (url == alternate) start else url).toString())
                         if (WenkuErrors.isCloudflareBlock(document)) {
                             throw WenkuAccessException(AccessFailure.CLOUDFLARE_BLOCK, "Cloudflare 拒绝了插件的请求（HTTP ${response.code}）。网页已登录时，插件请求仍可能被拦截。")
                         }
@@ -285,7 +342,11 @@ internal class WenkuPages(
                         if (WenkuErrors.isRateLimitNotice(document)) policy.limited(response.header("Retry-After"), response.header("Date"))
                         WenkuErrors.checkStatus(response.code, false)
                         context.ensureActive()
-                        val signedIn = WenkuErrors.showsSignedIn(document, origin)
+                        val signedIn = url != alternate && (
+                            WenkuErrors.showsSignedIn(document, origin) ||
+                                (url.encodedPath == PROFILE && wenkuProfileName(document) != null)
+                            )
+                        if (signedIn) recordAccount(true)
                         diagnostics?.acceptedHtml(signedIn)
                         if (!WENKU_CHAPTER_PATH.matches(start.encodedPath) && start.encodedPath != WenkuBrowse.TOPLIST) {
                             recovery?.succeeded(start, url, signedIn)
@@ -311,6 +372,10 @@ internal class WenkuPages(
             throw WenkuAccessException(AccessFailure.NETWORK, "网络连接失败或超时，请检查网络后重试")
         } catch (e: WenkuAccessException) {
             context.ensureActive()
+            if (url == alternate) {
+                throw WenkuAccessException(e.failure, "备用入口访问失败，请在网站访问设置切回 www.wenku8.net")
+            }
+            if (e.failure == AccessFailure.LOGIN_REQUIRED || e.failure == AccessFailure.SESSION_EXPIRED) recordAccount(false)
             recovery?.failed(start, url, e.failure, probe)
             diagnostics?.result(stage, e.failure.name)
             throw e
@@ -329,8 +394,9 @@ internal class WenkuPages(
         throw WenkuAccessException(AccessFailure.OFFLINE, "设备未连接网络，联网后可以重试")
     }
 
-    private suspend fun <T> withResponse(request: Request, recoverChallenge: Boolean = false, read: (Response) -> T): T {
+    private suspend fun <T> withResponse(request: Request, recoverChallenge: Boolean = false, anonymous: Boolean = false, read: (Response) -> T): T {
         executeRequest?.let { return it(request).use(read) }
+        if (anonymous) return wenkuReadResponse(entryClient.newCall(request), read, awaitCall)
         val recoveryClient = htmlRecoveryClient?.takeIf { recoverChallenge }
         if (recoveryClient == null) return wenkuReadResponse(pageClient.newCall(request), read, awaitCall)
 

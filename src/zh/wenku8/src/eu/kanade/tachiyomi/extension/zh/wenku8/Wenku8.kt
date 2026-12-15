@@ -6,6 +6,7 @@ import android.webkit.CookieManager
 import androidx.preference.PreferenceScreen
 import eu.kanade.tachiyomi.extension.BuildConfig
 import eu.kanade.tachiyomi.source.ConfigurableSource
+import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.Page
@@ -30,18 +31,18 @@ abstract class Wenku8 :
     private val preferences by getPreferencesLazy()
     private val webViewRecovery by lazy { WenkuWebViewRecovery(baseUrl.siteUrl()) }
 
-    // The old wenku8_webview_entry preference no longer controls navigation.
-    override fun getHomeUrl(): String = webViewRecovery.entry().toString()
+    @Volatile private var selectedEntry: WenkuEntry? = null
+
+    @Synchronized
+    private fun entry(): WenkuEntry = selectedEntry ?: WenkuEntry(preferences.getString(ENTRY_KEY, null)).also { selectedEntry = it }
+
+    override fun getHomeUrl(): String = webViewRecovery.entry().let {
+        if (it.encodedPath == "/") entry().route(it) else it
+    }.toString()
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
         wenkuRemoveLegacyWebViewPreference(preferences)
-        val website = wenkuPreferenceGroup(screen, "网站访问")
-        website(wenkuWebsiteLoginPreference(screen.context, webViewRecovery))
-        website(
-            wenkuWebsiteCheckPreference(screen.context) {
-                wenkuWebsiteMessage(browse.checkWebsiteAccess(), webViewRecovery.hasPending())
-            },
-        )
+        wenkuWebsitePreferences(screen, preferences, webViewRecovery, entry(), { selectedEntry = it }, browse)
         wenkuReadingPreferences(screen, preferences) { reader.refreshPageLists(applicationContext.cacheDir) }
     }
 
@@ -74,9 +75,16 @@ abstract class Wenku8 :
             runCatching {
                 applicationContext.getSystemService(ConnectivityManager::class.java)?.let { it.activeNetwork != null }
             }.getOrNull()
-        }, hostCloudflare = hostCloudflare, recovery = webViewRecovery)
+        }, hostCloudflare = hostCloudflare, recovery = webViewRecovery, entry = ::entry, canWriteShelf = { preferences.getBoolean(SHELF_WRITE_KEY, false) }, recordAccount = { signedIn ->
+            val now = System.currentTimeMillis()
+            preferences.edit().putLong(ACCOUNT_KEY, if (signedIn) now else -now).apply()
+        })
     }
-    private val browse by lazy { WenkuBrowse(pages, baseUrl.siteUrl(), diagnostics) }
+    private val browse by lazy {
+        WenkuBrowse(pages, baseUrl.siteUrl(), diagnostics) { tags ->
+            preferences.edit().putString(TAGS_KEY, tags.joinToString("\n")).apply()
+        }
+    }
     private val reader: WenkuReader by lazy {
         val origin = baseUrl.siteUrl()
         val cacheDir = applicationContext.cacheDir
@@ -94,7 +102,25 @@ abstract class Wenku8 :
 
     override suspend fun getLatestUpdates(page: Int): MangasPage = browse.latest(page).toMangasPage()
 
-    override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage = browse.search(page, query).toMangasPage()
+    internal class ShelfFilter : Filter.CheckBox("云书架", false)
+
+    internal class TagFilter(saved: String?) : Filter.Select<String>("作品标签", wenkuTagOptions(saved))
+
+    internal class TagMode : Filter.Select<String>("标签查看方式", arrayOf("最近更新", "热门", "只看已完结", "只看动画化"))
+
+    override fun getFilterList() = FilterList(
+        ShelfFilter(),
+        TagFilter(preferences.getString(TAGS_KEY, null)),
+        TagMode(),
+    )
+
+    override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage {
+        val selected = filters.filterIsInstance<TagFilter>().firstOrNull()
+        val tag = selected?.takeIf { it.state > 0 }?.let { it.values.getOrNull(it.state) }
+        val mode = filters.filterIsInstance<TagMode>().firstOrNull()?.state ?: 0
+        val shelf = filters.filterIsInstance<ShelfFilter>().any { it.state }
+        return browse.filtered(page, query, shelf, tag, mode).toMangasPage()
+    }
 
     private fun WenkuBookPage.toMangasPage(): MangasPage = MangasPage(
         books.map { book ->

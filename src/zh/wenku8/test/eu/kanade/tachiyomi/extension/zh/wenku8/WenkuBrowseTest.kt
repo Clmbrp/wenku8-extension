@@ -22,6 +22,107 @@ class WenkuBrowseTest {
     private val detail = """<div id="content"><table><tr><td><span><b>示例书名</b></span></td></tr>
         <tr><td>小说作者：示例作者</td></tr></table></div>"""
 
+    private fun shelfHtml(vararg ids: Int) = ids.joinToString("", "<select name=classlist></select><table>", "</table>") {
+        """<tr><td><input type=checkbox></td><td><a href="/modules/article/readbookcase.php?aid=$it&bid=99">作品$it</a></td></tr>"""
+    }
+
+    @Test
+    fun `same tag uses the full site or intersects shelf ids skipping sparse pages in site order`() = runBlocking {
+        var shelfReads = 0
+        val tagReads = mutableListOf<Int>()
+        val browse = browse { request ->
+            if (request.url.encodedPath == SHELF) {
+                shelfReads++
+                reply(request, shelfHtml(4, 2))
+            } else {
+                assertEquals(TAGS_PATH, request.url.encodedPath)
+                assertEquals("1", request.url.queryParameter("v"))
+                val page = request.url.queryParameter("page")!!.toInt()
+                tagReads += page
+                val entries = """<a href="/book/99.htm">同名作品</a><a href="/book/$page.htm">同名作品</a>"""
+                reply(request, grid(entries, pager(page, 5, "$TAGS_PATH?t=%B0%D9%BA%CF&v=1")))
+            }
+        }
+        val all = browse.filtered(1, "", false, "百合", 1)
+        assertEquals(listOf("/book/99.htm", "/book/1.htm"), all.books.map { it.path })
+        assertEquals(0, shelfReads)
+        val first = browse.filtered(1, "", true, "百合", 1)
+        assertEquals("/book/2.htm", first.books.single().path)
+        assertTrue(first.hasNextPage)
+        val second = browse.filtered(2, "", true, "百合", 1)
+        assertEquals("/book/4.htm", second.books.single().path)
+        assertFalse(second.hasNextPage)
+        assertEquals(listOf(1, 1, 2, 3, 4), tagReads)
+        assertEquals(2, shelfReads)
+    }
+
+    @Test
+    fun `empty matches never fall back to the site or a previous shelf`() = runBlocking {
+        var shelf = shelfHtml(42, 9)
+        var reads = 0
+        val browse = browse { request ->
+            if (request.url.encodedPath == SHELF) {
+                reply(request, shelf)
+            } else {
+                reads++
+                reply(request, grid("""<a href="/book/42.htm">作品42</a>""", ""))
+            }
+        }
+        assertEquals(2, browse.filtered(1, "", true, null, 0).books.size)
+        assertEquals("作品9", browse.filtered(1, "9", true, null, 0).books.single().title)
+        assertTrue(browse.filtered(1, "无匹配", true, "恋爱", 0).books.isEmpty())
+        assertEquals(0, reads)
+        assertEquals("作品42", browse.filtered(1, "42", true, "恋爱", 0).books.single().title)
+        shelf = shelfHtml(9)
+        assertTrue(browse.filtered(1, "", true, "恋爱", 0).books.isEmpty())
+        shelf = shelfHtml()
+        assertTrue(browse.filtered(1, "", true, "恋爱", 0).books.isEmpty())
+        assertEquals(1, reads)
+    }
+
+    @Test
+    fun `tag filters start unselected and use the saved catalogue`() {
+        val filter = Wenku8.TagFilter(null)
+        assertEquals(0, filter.state)
+        assertEquals(listOf("不限", "百合", "恋爱"), filter.values.take(3))
+        assertEquals(0, Wenku8.TagMode().state)
+        assertEquals(listOf("不限", "百合", "恋爱", "新标签"), wenkuTagOptions("新标签\n恋爱\n百合\n恋爱").toList())
+    }
+
+    @Test
+    fun `refresh collects only tag links and keeps saved tags after a bad response`() = runBlocking {
+        var saved = emptyList<String>()
+        var html = """<ul class="ultops"><li>类型Tags：</li><li>
+            <a href="?t=%B0%D9%BA%CF">百合</a><a href="$TAGS_PATH?t=%C1%B5%B0%AE">恋爱</a>
+            <a href="https://other.example$TAGS_PATH?t=test">站外</a><a href="?v=2">完结</a>
+            <a href="$TAGS_PATH?t=%C1%B5%B0%AE">恋爱</a></li></ul>"""
+        val pages = WenkuPages(OkHttpClient(), headersOf(), origin, policy = WenkuRequestPolicy(intervalMillis = 0)) { reply(it, html) }
+        val browse = WenkuBrowse(pages, origin) { saved = it }
+        assertEquals(2, browse.refreshTags())
+        html = "<p>维护中</p>"
+        assertTrue(runCatching { browse.refreshTags() }.isFailure)
+        assertEquals(listOf("百合", "恋爱"), saved)
+    }
+
+    @Test
+    fun `GBK tag listing keeps the selected mode across pages and rejects other tags`() = runBlocking {
+        val browse = browse { request ->
+            val url = request.url
+            val page = url.queryParameter("page")!!.toInt()
+            val mode = url.queryParameter("v")
+            assertEquals("$TAGS_PATH?t=%B0%D9%BA%CF&v=$mode&page=$page&charset=gbk", url.encodedPath + "?" + url.encodedQuery)
+            val tag = if (mode == "3") "%C1%B5%B0%AE" else "%B0%D9%BA%CF"
+            reply(request, grid("""<div><a title="样本" href="/book/42.htm"><img src="/x.jpg"></a></div>""", pager(page, 2, "$TAGS_PATH?t=$tag&v=$mode")))
+        }
+        val first = browse.tagged(1, "百合", 2)
+        assertEquals("样本", first.books.single().title)
+        assertTrue(first.hasNextPage)
+        assertFalse(browse.tagged(2, "百合", 2).hasNextPage)
+        assertTrue(browse.tagged(1, "百合", 0).hasNextPage)
+        val error = runCatching { browse.tagged(1, "百合", 3) }.exceptionOrNull() as WenkuAccessException
+        assertEquals(AccessFailure.STRUCTURE, error.failure)
+    }
+
     @Test
     fun `popular uses each page number and preserves ranking order through the last page`() = runBlocking {
         val requested = mutableListOf<String>()

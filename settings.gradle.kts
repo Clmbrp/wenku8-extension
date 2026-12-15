@@ -37,12 +37,12 @@ dependencyResolutionManagement {
 
 enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
-rootProject.name = "BiliNovel"
+rootProject.name = "Wenku8"
 
 /**
  * Add or remove modules to load as needed for local development here.
  */
-loadAllIndividualExtensions()
+loadIndividualExtension("zh", "wenku8")
 
 /**
  * ===================================== COMMON CONFIGURATION ======================================
@@ -59,13 +59,6 @@ File(rootDir, "lib-multisrc").eachDir { include("lib-multisrc:${it.name}") }
 /**
  * ======================================== HELPER FUNCTION ========================================
  */
-fun loadAllIndividualExtensions() {
-    File(rootDir, "src").eachDir { dir ->
-        dir.eachDir { subdir ->
-            include("src:${dir.name}:${subdir.name}")
-        }
-    }
-}
 fun loadIndividualExtension(lang: String, name: String) {
     include("src:$lang:$name")
 }

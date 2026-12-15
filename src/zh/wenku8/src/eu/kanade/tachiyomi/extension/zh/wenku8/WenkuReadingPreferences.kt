@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
+import androidx.preference.SwitchPreferenceCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -237,33 +238,213 @@ internal fun wenkuRemoveLegacyWebViewPreference(preferences: SharedPreferences) 
     if (preferences.contains(key)) preferences.edit().remove(key).apply()
 }
 
-internal fun wenkuWebsiteLoginPreference(context: Context, recovery: WenkuWebViewRecovery): Preference = plainPreference(context).apply {
-    title = "登录网站（HTTPS）"
-    val normal = "点击可将来源 WebView 临时切换到登录页，保留待验证页面。"
-    val selected = "$WENKU_WEBVIEW_ACTION，确认 HTTPS 后登录。再次点击此设置可返回原入口。"
-    summary = if (recovery.loginSelected()) selected else normal
+internal fun wenkuWebsitePreferences(
+    screen: PreferenceScreen,
+    preferences: SharedPreferences,
+    recovery: WenkuWebViewRecovery,
+    entry: WenkuEntry,
+    select: (WenkuEntry) -> Unit,
+    browse: WenkuBrowse,
+) {
+    val add = wenkuPreferenceGroup(screen, "网站访问")
+    val context = screen.context
+    add(
+        ListPreference(context).apply {
+            key = ENTRY_KEY
+            title = "站点入口"
+            entries = ENTRY_HOSTS.mapIndexed { index, host -> if (index == 0) "$host（主站）" else host }.toTypedArray()
+            entryValues = ENTRY_HOSTS.toTypedArray()
+            setDefaultValue(ENTRY_HOSTS.first())
+            summary = entry.preferred
+            setOnPreferenceChangeListener { _, value ->
+                val chosen = WenkuEntry(value as? String)
+                preferences.edit().putString(ENTRY_KEY, chosen.preferred).apply()
+                select(chosen)
+                summary = chosen.preferred
+                true
+            }
+        },
+    )
+    fun status(): String {
+        val seen = preferences.getLong(ACCOUNT_KEY, 0)
+        if (seen == 0L) return "尚未确认登录状态"
+        val time = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+            .format(java.util.Date(kotlin.math.abs(seen)))
+        return (if (seen > 0) "上次确认已登录" else "上次访问需要登录") + " · $time"
+    }
+    val account = plainPreference(context).apply {
+        title = "文库账号"
+        summary = status() + "。点击登录或刷新"
+    }
+    fun refreshProfile() {
+        account.setEnabled(false)
+        account.summary = "正在获取账号信息…"
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                val name = withTimeoutOrNull(35_000) { withContext(Dispatchers.IO) { browse.profile() } }
+                account.summary = if (name != null) "已登录 · $name" else status() + "。本次未能确认账号"
+            } catch (error: WenkuAccessException) {
+                account.summary = status() + "。" + error.message
+            } finally {
+                account.setEnabled(true)
+            }
+        }
+    }
+    account.setOnPreferenceClickListener {
+        val loginSelected = recovery.loginSelected()
+        val instructions = if (loginSelected) {
+            "WebView 已指定登录页。取消指定不会退出账号。"
+        } else {
+            "正常阅读无需操作。需要重新登录时，可将 WebView 临时设为原站登录页。"
+        }
+        AlertDialog.Builder(context)
+            .setTitle("文库账号")
+            .setMessage(status() + "\n\n$instructions\n\n$WENKU_WEBVIEW_ACTION")
+            .setPositiveButton("刷新资料") { _, _ -> refreshProfile() }
+            .setNeutralButton(if (loginSelected) "取消指定" else "指定登录页") { _, _ ->
+                recovery.setLoginSelected(!loginSelected)
+                account.summary = if (!loginSelected) {
+                    "已选择 HTTPS 登录页。$WENKU_WEBVIEW_ACTION"
+                } else {
+                    status() + "。WebView 将自动打开待验证页面或首页"
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+        true
+    }
+    add(account)
+    val manage = wenkuShelfPreference(context, browse)
+    manage.setVisible(preferences.getBoolean(SHELF_WRITE_KEY, false))
+    add(
+        SwitchPreferenceCompat(context).apply {
+            key = SHELF_WRITE_KEY
+            title = "允许修改云书架"
+            summary = "开启后可手动增删原站收藏，每次操作需确认。关闭时仅可查看。"
+            setDefaultValue(false)
+            setOnPreferenceChangeListener { _, value ->
+                val enabled = value as? Boolean ?: return@setOnPreferenceChangeListener false
+                preferences.edit().putBoolean(SHELF_WRITE_KEY, enabled).apply()
+                manage.setVisible(enabled)
+                true
+            }
+        },
+    )
+    add(manage)
+    add(
+        plainPreference(context).apply {
+            title = "更新作品标签"
+            summary = "从文库读取标签，重新进入来源后生效"
+            setOnPreferenceClickListener {
+                setEnabled(false)
+                summary = "正在读取标签…"
+                CoroutineScope(Dispatchers.Main).launch {
+                    try {
+                        val count = withTimeoutOrNull(35_000) { withContext(Dispatchers.IO) { browse.refreshTags() } }
+                        summary = if (count == null) "请求超时，已保留原列表" else "已读取 $count 个标签，重新进入来源后生效"
+                    } catch (error: WenkuAccessException) {
+                        summary = error.message
+                    } finally {
+                        setEnabled(true)
+                    }
+                }
+                true
+            }
+        },
+    )
+}
+
+private fun wenkuShelfPreference(context: Context, browse: WenkuBrowse): Preference = plainPreference(context).apply {
+    title = "管理云书架"
+    val hint = "手动添加或移除原站收藏，不影响本地书库"
+    summary = hint
+
+    fun <T : Any> runTask(writing: Boolean, work: suspend () -> T, done: (T) -> Unit) {
+        setEnabled(false)
+        summary = if (writing) "正在提交并核对云书架…" else "正在加载…"
+        CoroutineScope(Dispatchers.Main).launch {
+            val result = try {
+                withTimeoutOrNull(90_000) { withContext(Dispatchers.IO) { work() } }
+            } catch (error: WenkuAccessException) {
+                summary = error.message + if (writing) "。请先刷新书架核对，再决定是否重试。" else ""
+                return@launch
+            } catch (_: java.io.IOException) {
+                summary = "网络连接中断，请刷新书架核对结果"
+                return@launch
+            } finally {
+                setEnabled(true)
+            }
+            if (result == null) {
+                summary = "请求超时，请刷新书架核对结果"
+                return@launch
+            }
+            summary = hint
+            if (!isAttachedToWindow(context)) return@launch
+            done(result)
+        }
+    }
+
+    fun confirm(item: ShelfItem, remove: Boolean, name: String) {
+        val action = if (remove) "从云书架移除" else "加入云书架"
+        AlertDialog.Builder(context)
+            .setTitle(action)
+            .setMessage("账号 $name\n《${item.book.title}》\n${item.book.path}\n\n只修改原站收藏，本地书库不变。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("确认$action") { _, _ ->
+                runTask(true, { browse.changeShelf(item, remove, name) }) { message ->
+                    summary = message + " · " + item.book.title
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+            .show()
+    }
+
+    fun choose(keyword: String?, page: Int = 1) {
+        val remove = keyword == null
+        runTask(false, {
+            val name = browse.profile() ?: throw WenkuAccessException(AccessFailure.STRUCTURE, "未确认当前账号，请先刷新账号资料")
+            val results = keyword?.let { browse.search(page, it) }
+            val items = results?.books?.map { ShelfItem(it, null) } ?: browse.shelfItems()
+            Triple(name, items, results?.hasNextPage == true)
+        }) { (name, items, next) ->
+            if (items.isEmpty()) {
+                summary = if (remove) "默认分组中没有可移除的书" else "没有找到相关书籍"
+                return@runTask
+            }
+            AlertDialog.Builder(context)
+                .setTitle(if (remove) "选择要移除的书 · $name" else "选择要添加的书 · $name")
+                .setItems(items.map { it.book.title }.toTypedArray()) { _, index -> confirm(items[index], remove, name) }
+                .setNegativeButton("取消", null)
+                .apply { if (next) setPositiveButton("下一页") { _, _ -> choose(keyword, page + 1) } }
+                .show()
+        }
+    }
+
     setOnPreferenceClickListener {
-        summary = if (recovery.toggleLogin()) selected else normal
+        AlertDialog.Builder(context)
+            .setTitle("管理云书架")
+            .setMessage("仅修改原站默认分组，本地书库不变。")
+            .setNeutralButton("移除收藏") { _, _ -> choose(null) }
+            .setNegativeButton("取消", null)
+            .setPositiveButton("添加收藏") { _, _ ->
+                inputValue(context, "添加收藏", "", "输入书名搜索", InputType.TYPE_CLASS_TEXT, "搜索") { raw ->
+                    if (raw.isBlank()) return@inputValue "请输入书名"
+                    choose(raw.trim())
+                    null
+                }
+            }
+            .show()
         true
     }
 }
 
-internal fun wenkuWebsiteCheckPreference(context: Context, checkAccess: suspend () -> String): Preference = plainPreference(context).apply {
-    title = "检查网站访问状态"
-    summary = "使用插件的正常网络请求检查热门榜。"
-    setOnPreferenceClickListener {
-        setEnabled(false)
-        summary = "正在检查网站访问…"
-        CoroutineScope(Dispatchers.Main).launch {
-            try {
-                summary = withTimeoutOrNull(35_000) { checkAccess() }
-                    ?: "本次检查超时。请稍后手动重试。"
-            } finally {
-                setEnabled(true)
-            }
-        }
-        true
+private fun isAttachedToWindow(context: Context): Boolean {
+    var current = context
+    while (current is android.content.ContextWrapper) {
+        if (current is android.app.Activity) return !current.isDestroyed && !current.isFinishing
+        current = current.baseContext
     }
+    return true
 }
 
 internal fun wenkuWebsiteMessage(failure: AccessFailure?, hasPending: Boolean = false): String = when (failure) {
@@ -289,7 +470,7 @@ internal fun wenkuReadingOptions(presets: Map<String, String>, value: String, nu
 // ListPreference passes the summary to String.format when binding the row.
 internal fun wenkuLiteralListSummary(text: String?): String? = text?.replace("%", "%%")
 
-private fun inputValue(context: Context, title: String, initial: String, hint: String, type: Int, save: (String) -> String?) {
+private fun inputValue(context: Context, title: String, initial: String, hint: String, type: Int, button: String = "保存", save: (String) -> String?) {
     val inset = (24 * context.resources.displayMetrics.density).toInt()
     val edit = EditText(context).apply {
         inputType = type
@@ -306,7 +487,7 @@ private fun inputValue(context: Context, title: String, initial: String, hint: S
         .setMessage(hint)
         .setView(container)
         .setNegativeButton("取消", null)
-        .setPositiveButton("保存", null)
+        .setPositiveButton(button, null)
         .create()
     dialog.setOnShowListener {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {

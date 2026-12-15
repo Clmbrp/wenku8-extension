@@ -13,7 +13,6 @@
 
 - **[2026-11-23 用户 Chrome 实测]** 在同一 Android 手机的 Chrome，`https://www.wenku8.net/login.php` 登录页、`POST https://www.wenku8.net/login.php?do=submit` 表单和 `https://www.wenku8.net/checkcode.php` 验证码图片均使用 HTTPS，用户报告该浏览器可登录。同一手机 Mihon WebView 显示 HTTP 登录地址并报告校验码错误；这不证明两者使用相同会话或请求链。
 - **[2026-11-23 设备及源码]** 已连接设备的包管理器报告插件版本 `1.6.3`、Mihon `0.21.3`。对照 [Mihon v0.21.3 来源页面](https://github.com/mihonapp/mihon/blob/feadad5e1e2bf638be6e2ca317d11657b09d4596/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceScreen.kt)、[WebView 导航](https://github.com/mihonapp/mihon/blob/feadad5e1e2bf638be6e2ca317d11657b09d4596/app/src/main/java/eu/kanade/presentation/webview/WebViewScreenContent.kt)与 [CookieJar](https://github.com/mihonapp/mihon/blob/feadad5e1e2bf638be6e2ca317d11657b09d4596/core/common/src/main/kotlin/eu/kanade/tachiyomi/network/AndroidCookieJar.kt)：来源浏览页初始地址取 `getHomeUrl()`；宿主后续导航允许同主机 HTTP；默认 CookieJar 使用 Android `CookieManager`。Wenku8 1.6.3 代码提供 HTTPS 登录初始地址，插件的 OkHttp 跳转检查不控制宿主 WebView 后续导航，也不能保证表单或验证码请求共用有效会话。设备上未发现可用 WebView 远程调试通道，未获取本次导航链或请求 Cookie。
-- **[源码对比]** Wenku8 没有覆盖 `headersBuilder()`，使用宿主默认 User-Agent；BiliNovel 显式添加了自己网站使用的 User-Agent、Referer 和语言等请求头。两站行为不同，不能由 BiliNovel 可登录推断 Wenku8 必须采用这些值；不能据此断定 UA 或 Cookie 为降级根因。站点重定向、页面导航、宿主导航处理及设备会话均为待证实可能性。
 - **[结论与安全边界]** Chrome HTTPS 流程已证实，但无法仅凭现有证据定位 Mihon WebView 的 HTTP 来源或验证码失败原因；不更改凭据、伪造 Cookie、禁用 TLS 或更换 UA 猜测修复。若 WebView 后续导航或表单最终使用 HTTP，扩展仅覆盖初始入口，无法保证安全提交；停止输入/提交凭据，使用已验证的 Chrome HTTPS 页面，或等待宿主/站点支持可验证的 HTTPS 流程。Chrome 登录不保证其 Cookie 可用于 Mihon。
 
 - **[2026-11-23 用户设备报告]** Android Chrome 的 HTTPS 登录可用；Mihon WebView 最终出现 `http://www.wenku8.net/login.php`（含跳转参数），验证码图片可见但提交提示校验码错误；热门页另报“页面跳转到未验证的站点”。当前没有该设备的完整导航状态/重定向链、登录表单 action 和验证码请求的会话证据，不能认定 HTTP 是验证码失败的唯一原因，也不能确认热门页实际跳转目标。
@@ -100,7 +99,6 @@
 
 - **[样本]** 文字和纯插图章节保存样本均以 `#contentmain` 包裹 `#title`、广告及 `#content`。正文区域的头尾各有 `ul#contentdp`。正文文本通过 HTML 实体、缩进和 `br` 分隔。插图样本中 `div.divimage img.imagecontent` 直接给出 6 张图片的地址。
 - **[已实现／模拟测试]** 读取章节时使用阶段 3 的 HTTPS、会话、编码与冷却策略。只有结构匹配的章节正文进入有序内容模型。登录、Cloudflare、429、连接失败或缺少内容分别报错。固定样式只渲染文字，解析出的插图链接不发起请求。
-- **[源码与许可]** BiliNovel App 版先把章节数据转换为内联文本，再通过 `TextInterceptor.prepare()` 分页；拦截器从本地页面 URL 还原排版并绘制 PNG。公共 `lib/textinterceptor` 同样使用 Android 排版，但直接绘制整段单图。Wenku8 在仓库 Apache-2.0 许可下改编了 BiliNovel 的 `StaticLayout`／`Canvas` 绘制方式，按实际行边界切页并使用不含正文的本地 URL。两份现有实现及其网络接口保持独立。 [仓库许可](../LICENSE) · [BiliNovel 渲染器](../src/zh/bilinovel/src/eu/kanade/tachiyomi/extension/zh/bilinovel/TextInterceptor.kt) · [公共拦截器](../lib/textinterceptor/src/keiyoushi/lib/textinterceptor/TextInterceptor.kt)
 - **[真机]** 1.6.10 用户已核对正文、长章翻页与重新打开，文字与网站一致。条漫截图中的章节过渡留到 4.2 核对。
 
 ## 阶段 4.2 插图与图文混排
@@ -108,7 +106,6 @@
 - **[真实样本与有限联网]** 已保存的《化物语》卷首插图章给出 6 个 HTTPS JPEG 地址，主机为 `pic.777743.xyz`。仅抽查其中一张，电脑端收到 HTTP 200、JPEG、812 × 600 像素。此结果只覆盖该地址及当前出口。
 - **[真机]** 用户在 1.6.11 确认卷首插图、纯插图章和混排显示正常，图文顺序与站点一致。截图也显示正文图片页边界有白色留边，4.3 缩小普通文字页的边缘留白。
 - **[源码与模拟验证]** 插图使用正文节点提供的地址，支持相对、协议相对和转义路径。生产请求验证每次 HTTPS 跳转。主站地址共享阶段 3 的节流与冷却。外部图床独立访问，省略主站请求头及 Cookie。插图 429 或非图片响应只使对应阅读页失败。图片不会随章节 HTML 一起下载。
-- **[源码与许可]** 参考仓库 Apache-2.0 下的 BiliNovel 当前 App 模式。App 分页先提交文字，再为插图建立独立图片页。Wenku8 在已验证的文字渲染器上加独立图片页，复用自己的文件与页面缓存。 [BiliNovel 章节结构](../src/zh/bilinovel/src/eu/kanade/tachiyomi/extension/zh/bilinovel/ChapterContent.kt) · [BiliNovel App 分页](../src/zh/bilinovel/src/eu/kanade/tachiyomi/extension/zh/bilinovel/TextInterceptor.kt) · [仓库许可](../LICENSE)
 
 ## 1.6.16 网络恢复与会话检查
 
@@ -125,7 +122,6 @@
 1. **LightNovelReader**：**[源码]** [地址及编码](https://github.com/Xempastissimo/LightNovelReader/blob/16ebd0dd2ee82c7cc159595f9e26e8cab1dfda50/app/src/main/java/com/xempastissimo/lightnovelreader/data/source/wenku8/Wenku8Urls.kt)、[选择器](https://github.com/Xempastissimo/LightNovelReader/blob/16ebd0dd2ee82c7cc159595f9e26e8cab1dfda50/app/src/main/java/com/xempastissimo/lightnovelreader/data/source/wenku8/Wenku8Selectors.kt)、[来源流程](https://github.com/Xempastissimo/LightNovelReader/blob/16ebd0dd2ee82c7cc159595f9e26e8cab1dfda50/app/src/main/java/com/xempastissimo/lightnovelreader/data/source/wenku8/Wenku8Source.kt)。榜单、搜索、详情、目录及正文均为网页 HTML；登录有表单和浏览器路径、保存站点 Cookie，正文含图片。其 [网络说明](https://github.com/Xempastissimo/LightNovelReader/blob/16ebd0dd2ee82c7cc159595f9e26e8cab1dfda50/README.md) 记载 HTML 使用 WebView、普通客户端可能被拦截，Cookie 未必充分；其浏览器抓取能力是该独立 App 的实现，不能假设 Mihon 扩展有同等能力。
 2. **LiteTale**：**[源码]** [Rust 客户端](https://github.com/metaMMY07/LiteTale/blob/ab4129b56e8825d375979d8f8dff77dfd44a1266/rust/src/wenku8/client.rs) 以 `reqwest` 请求网站 HTML，处理 GBK、榜单、搜索、详情、目录、正文与插图；登录提交包含人工输入的 `checkcode`，并使用 Cookie 存储。它也有独立的本地索引搜索。调用函数名中的 `api` 不等于站点提供正式公开 API。[不确定] 这些 HTTP 请求在当前出口是否可用。
 3. **MewX Android**：**[源码]** [项目说明](https://github.com/MewX/light-novel-library_Wenku8_Android/tree/aa52ae092af287dbba297807c1b8a5e556935914) 称使用作者自己的 Cloudflare Worker API 中继，且提到站长对 API 公开的限制；是项目作者的描述，不是官方授权文件。[调用方](https://github.com/MewX/light-novel-library_Wenku8_Android/blob/aa52ae092af287dbba297807c1b8a5e556935914/studio-android/LightNovelLibrary/app/src/main/java/org/mewx/wenku8/activity/NovelInfoActivity.java) 对详情、目录和正文调用 POST；[公开 API 桩](https://github.com/MewX/light-novel-library_Wenku8_Android/blob/aa52ae092af287dbba297807c1b8a5e556935914/studio-android/LightNovelLibrary/api-stub/src/main/java/org/mewx/wenku8/api/Wenku8API.java) 显示榜单、搜索、登录等方法名，却不提供有效地址和参数；[解析器](https://github.com/MewX/light-novel-library_Wenku8_Android/blob/aa52ae092af287dbba297807c1b8a5e556935914/studio-android/LightNovelLibrary/app/src/main/java/org/mewx/wenku8/global/api/Wenku8Parser.java) 解析 XML 形式的元信息与目录，项目也处理正文/插图；调用方使用 `LightUserSession` 登录和恢复状态。真实协议和授权 [不确定]，不调用该中继或推断它是公开接口。
-4. **本仓库 BiliNovel**：**[源码]** [网页实现](../src/zh/bilinovel/src/eu/kanade/tachiyomi/extension/zh/bilinovel/BiliNovelWeb.kt) 为榜单、搜索、详情、目录及正文做 HTML 解析，并在搜索验证时提示用户手动在 WebView 操作；[来源类](../src/zh/bilinovel/src/eu/kanade/tachiyomi/extension/zh/bilinovel/BiliNovel.kt) 有独立 APP API 分支和 Cookie 状态检查，[API 会话](../src/zh/bilinovel/src/eu/kanade/tachiyomi/extension/zh/bilinovel/Api.kt) 有该站专属登录/令牌；正文经其文本拦截器转成阅读页。两站的地址、验证、登录及渲染细节不能直接等同。
 
 ## 决策与浏览器验证需求
 
@@ -136,3 +132,17 @@
 用户已提供总热度榜 DOM、详情/目录/搜索/两种章节的本地样本及上述浏览器 Network 信息。仍需核实网站使用规则、真实图文混排、其他页面的编码和登录前后差异，以及 Mihon 设备上的 WebView 登录、Cookie 共享和普通 HTTP/图片请求。其他榜块结构也有待确认。无需密码、Cookie、Token、完整请求头、HAR 或浏览器配置；勿包含账号信息或整章正文。浏览器能访问仅证明该浏览器会话，不证明 Mihon/OkHttp 可用。
 
 **[不确定] 阶段 1 验收：** 访问方向、结构样本及已登录 Chrome 的关键证据已记录，具备启动阶段 2 离线编码与真机验证规划的条件；真实联网功能和发布仍等待站点规则与 Mihon 设备验证。阶段 2 须验证 WebView 登录、Cookie 共享及普通 HTTP/图片访问；真实正文分页、图文顺序与显示质量属于后续阅读渲染阶段。真实混排和站点使用规则仍待确认。本次不实现阶段 2。
+
+## 1.6.21 站点入口、账号和书架（2026-12-15）
+
+- 本机匿名 HTTPS HEAD 测试中，www.wenku8.cc 和 www.wenku8.com 的首页及热门榜都以 301 指向 www.wenku8.net 同路径。主站在本机返回 403。用户此前在 Komikku 实测主站热门榜、搜索、文字、插图正常。两个备用入口不能保证主站故障时可用。
+- 备用入口只用于普通 WebView 首页和公开榜单、详情、目录、章节 GET。插件对备用入口的请求禁用 CookieJar，确认重定向回主站同一路径和查询后，本次来源实例后续直接使用主站。账号、搜索、云书架始终走主站。不会迁移登录凭据。
+- “文库账号”显示上次确认的结果和时间。点击刷新资料时访问主站个人页，解析用户名，仅在当前界面显示。账号登录仍由来源 WebView 完成。验证、超时和离线不会覆盖上次确认结果。
+- 云书架位于来源筛选。清空搜索词，勾选“我的云书架”并应用。读取默认分组，使用 aid 建立书籍链接。尚未真机验证账号页、空书架、分页及收藏导入。不会自动写入本地或远端书架。
+- [LiteTale 参考源码](https://github.com/metaMMY07/LiteTale/blob/25fe0cc6be9f5153472da0b91d3af762b6751d1b/rust/src/wenku8/client.rs#L1824) 的签到请求使用独立 HTTP 主机。匿名检查对应 HTTPS 首页时 TLS 证书域名不匹配。主站登录能否用于该服务未知。[Wenku8_Flutter 公开账号文件](https://github.com/mikufoxxx/Wenku8_Flutter/blob/ebcd7f1891b54a92fc045c372974d70ec829f10a/lib/wenku_account.dart) 的 signIn 为不可用占位。未执行签到或向其他服务传递凭据。
+
+## 1.6.22 手动管理云书架
+
+- 用户用 Komikku 测通了 1.6.21 的账号资料和云书架读取。Komikku 的[来源顶栏](https://github.com/komikku-app/komikku/blob/d8119342ea88d3f6fc3269d6e90460c4c40f1dfc/app/src/main/java/eu/kanade/tachiyomi/ui/browse/source/browse/BrowseSourceScreen.kt#L332)支持显示已保存的筛选。清空搜索词，勾选「我的云书架」，点击保存图标并命名「云书架」。通用来源接口没有本地收藏增删回调。
+- 在来源设置「管理云书架」按书名搜索添加，或从默认分组选书移除。确认前显示账号、书名和路径。添加按书籍 ID，移除按书架记录 ID，提交前重新核对账号及记录。写入只走主站 HTTPS，不跟随跳转或自动重试。重新读取书架和账号核对结果。若超时或未能确认，先刷新再操作。
+- 106 项离线测试通过，签名校验通过。写入仅用模拟响应测试。真机验收建议加入一本原本未收藏的书，刷新确认后只移除这本测试书，并在原站核对结果。本地收藏不参与写入。

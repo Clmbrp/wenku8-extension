@@ -43,9 +43,9 @@ class WenkuWebViewRecoveryTest {
         val recovery = WenkuWebViewRecovery(origin)
         val ranking = origin.resolve(WenkuBrowse.rankingPath("allvisit", 1))!!
         recovery.failed(ranking, ranking, AccessFailure.CHALLENGE, probe = false)
-        assertTrue(recovery.toggleLogin())
+        recovery.setLoginSelected(true)
         assertEquals(login, recovery.entry())
-        assertEquals(false, recovery.toggleLogin())
+        recovery.setLoginSelected(false)
         assertEquals(ranking, recovery.entry())
         recovery.failed(ranking, ranking, AccessFailure.LOGIN_REQUIRED, probe = true)
         assertEquals(login, recovery.entry())
@@ -57,7 +57,7 @@ class WenkuWebViewRecoveryTest {
     fun `manual login takes priority and restores the challenged chapter after sign in`() {
         val recovery = WenkuWebViewRecovery(origin)
         recovery.failed(chapter, chapter, AccessFailure.CHALLENGE, probe = false)
-        assertTrue(recovery.toggleLogin())
+        recovery.setLoginSelected(true)
         recovery.failed(other, other, AccessFailure.CHALLENGE, probe = false)
         assertEquals(login, recovery.entry())
         recovery.succeeded(detail, detail, signedIn = false)
@@ -243,7 +243,7 @@ class WenkuWebViewRecoveryTest {
         cancelled.cancelAndJoin()
         never.complete(Unit)
         assertEquals(origin, recovery.entry())
-        assertTrue(recovery.toggleLogin())
+        recovery.setLoginSelected(true)
         assertEquals(login, recovery.entry())
         clock += 10.minutes
         assertEquals(origin, recovery.entry())

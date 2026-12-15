@@ -2,7 +2,6 @@
 
 ## 阶段 0：工程初始化与首次编译
 
-- 仓库分支：`src`；保留 BiliNovel 和其他参考模块。
 - 模块：`src/zh/wenku8`；插件及来源名称为“轻小说文库”，语言为 `zh`。
 - 来源 ID：`845240625336071213`，为本插件固定的独立 ID；发布后应保持稳定，避免丢失来源关联。它按工程的名称/语言/版本 ID 默认算法生成，并已显式固定。
 - 版本：`versionCode = 1`，扩展 API 为 `1.6`，生成版本名 `1.6.1`。
@@ -19,7 +18,6 @@
 
 ## 阶段 0 验证记录
 
-- `./gradlew :src:zh:bilinovel:assembleDebug --console=plain`：成功；现有 `BiliNovelWeb.kt` 有日期解析 API 弃用警告。
 - `./gradlew :src:zh:wenku8:assembleDebug --console=plain`：成功。初次尝试因不存在的 `ContentWarning.UNSPECIFIED` 配置失败，修正为工程支持的 `MIXED` 后通过。
 - APK：`src/zh/wenku8/build/outputs/apk/debug/tachiyomi-zh.wenku8-v1.6.1.apk`。已检查生成的来源入口、ID 和 APK 元数据；尚未在设备上安装或验证运行。
 

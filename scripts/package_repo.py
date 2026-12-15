@@ -40,7 +40,7 @@ files = {"repo.json": encode(dict(meta=meta)), "index.min.json": encode(index),
          f"apk/{apk.name}": apk.read_bytes(), f"icon/{pkg}.png": icon,
          "LICENSE": (root / "LICENSE").read_bytes(), "NOTICE": (root / "NOTICE").read_bytes()}
 out = root / "build" / f"distribution-{version}"
-with ZipFile(out.parent / "wenku8-v1.0.1.zip", "w") as archive:
+with ZipFile(out.parent / f"wenku8-v{version}.zip", "w") as archive:
     for name, content in files.items():
         target = out / name
         target.parent.mkdir(parents=True, exist_ok=True)

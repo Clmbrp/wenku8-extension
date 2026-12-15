@@ -1,0 +1,14 @@
+# Local signing material
+*.jks
+*.keystore
+*.p12
+/keystore.properties
+/local.properties
+
+# Local builds and private captures left by the source branch
+.gradle/
+.kotlin/
+build/
+assets/
+.tmp*/
+.idea/

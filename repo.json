@@ -1,0 +1,9 @@
+{
+    "index_v2": "https://raw.githubusercontent.com/Clmbrp/wenku8-extension/main/index.pb",
+    "meta": {
+        "name": "轻小说文库",
+        "shortName": "文库",
+        "website": "https://github.com/Clmbrp/wenku8-extension",
+        "signingKeyFingerprint": "42d17314967864dfe2e7ee44a5431019d168c2e44d085a85a2e909dbd6748ebb"
+    }
+}

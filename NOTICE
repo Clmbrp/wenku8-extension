@@ -1,0 +1,6 @@
+Wenku8 Extension for Mihon
+Based on Tachiyomi / Keiyoushi Extensions, Copyright 2015 Javier Tomás and contributors.
+Modified for the independent Wenku8 source and distribution.
+Text rendering adapts the Apache-2.0 BiliNovel TextInterceptor for Wenku8.
+The site favicon belongs to its respective owner (www.wenku8.net).
+This is an independent third-party extension.

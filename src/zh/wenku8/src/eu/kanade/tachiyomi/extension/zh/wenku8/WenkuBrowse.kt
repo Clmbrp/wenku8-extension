@@ -36,10 +36,13 @@ internal class WenkuBrowse(
 
     private suspend fun ranking(page: Int, sort: String, retryOnRateLimit: Boolean = true): WenkuBookPage {
         require(page > 0)
-        val document = pages.get(rankingPath(sort, page), retryOnRateLimit, probe = !retryOnRateLimit)
-        return listing(document, page, isSearch = false) {
+        val path = rankingPath(sort, page)
+        val document = pages.get(path, retryOnRateLimit, probe = !retryOnRateLimit)
+        val result = listing(document, page, isSearch = false) {
             it.encodedPath == TOPLIST && it.queryParameter("sort") == sort
         } ?: structure("未识别到排行榜书目，网站结构可能已变化")
+        pages.confirmPage(document, path)
+        return result
     }
 
     suspend fun search(page: Int, query: String): WenkuBookPage {

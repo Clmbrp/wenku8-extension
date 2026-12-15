@@ -39,6 +39,54 @@ class WenkuWebViewRecoveryTest {
     private val body = """$signedIn<div id="contentmain"><div id="title">样本章</div><div id="content">正文。</div></div>"""
 
     @Test
+    fun `manual login can be cancelled and a matching check can update the required action`() {
+        val recovery = WenkuWebViewRecovery(origin)
+        val ranking = origin.resolve(WenkuBrowse.rankingPath("allvisit", 1))!!
+        recovery.failed(ranking, ranking, AccessFailure.CHALLENGE, probe = false)
+        assertTrue(recovery.toggleLogin())
+        assertEquals(login, recovery.entry())
+        assertEquals(false, recovery.toggleLogin())
+        assertEquals(ranking, recovery.entry())
+        recovery.failed(ranking, ranking, AccessFailure.LOGIN_REQUIRED, probe = true)
+        assertEquals(login, recovery.entry())
+        recovery.failed(ranking, ranking, AccessFailure.CHALLENGE, probe = true)
+        assertEquals(ranking, recovery.entry())
+    }
+
+    @Test
+    fun `manual login takes priority and restores the challenged chapter after sign in`() {
+        val recovery = WenkuWebViewRecovery(origin)
+        recovery.failed(chapter, chapter, AccessFailure.CHALLENGE, probe = false)
+        assertTrue(recovery.toggleLogin())
+        recovery.failed(other, other, AccessFailure.CHALLENGE, probe = false)
+        assertEquals(login, recovery.entry())
+        recovery.succeeded(detail, detail, signedIn = false)
+        assertEquals(login, recovery.entry())
+        recovery.succeeded(detail, detail, signedIn = true)
+        assertEquals(chapter, recovery.entry())
+    }
+
+    @Test
+    fun `only a parsed ranking can clear a challenge including a check of the same ranking`() = runBlocking {
+        val recovery = WenkuWebViewRecovery(origin)
+        val ranking = origin.resolve(WenkuBrowse.rankingPath("allvisit", 1))!!
+        var attempts = 0
+        val pages = WenkuPages(OkHttpClient(), headersOf(), origin, policy = WenkuRequestPolicy(intervalMillis = 0), recovery = recovery) { request ->
+            when (++attempts) {
+                1 -> challenge(request)
+                2 -> response(request, 200, "<h1>维护中</h1>")
+                else -> response(request, 200, popular)
+            }
+        }
+        val browse = WenkuBrowse(pages, origin)
+        assertEquals(AccessFailure.CHALLENGE, failure { browse.popular(1) })
+        assertEquals(AccessFailure.STRUCTURE, failure { browse.popular(1) })
+        assertEquals(ranking, recovery.entry())
+        assertNull(browse.checkWebsiteAccess())
+        assertEquals(origin, recovery.entry())
+    }
+
+    @Test
     fun `a challenged chapter survives other requests and WebView dismissal until its real content loads`() = runBlocking {
         val recovery = WenkuWebViewRecovery(origin)
         var mode = 0
@@ -195,7 +243,7 @@ class WenkuWebViewRecoveryTest {
         cancelled.cancelAndJoin()
         never.complete(Unit)
         assertEquals(origin, recovery.entry())
-        assertTrue(recovery.prepareLogin())
+        assertTrue(recovery.toggleLogin())
         assertEquals(login, recovery.entry())
         clock += 10.minutes
         assertEquals(origin, recovery.entry())

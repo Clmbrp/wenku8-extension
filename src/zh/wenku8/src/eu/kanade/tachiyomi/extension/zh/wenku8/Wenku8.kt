@@ -36,7 +36,7 @@ abstract class Wenku8 :
     override fun setupPreferenceScreen(screen: PreferenceScreen) {
         wenkuRemoveLegacyWebViewPreference(preferences)
         val website = wenkuPreferenceGroup(screen, "网站访问")
-        website(wenkuWebsiteLoginPreference(screen.context, webViewRecovery::prepareLogin))
+        website(wenkuWebsiteLoginPreference(screen.context, webViewRecovery))
         website(
             wenkuWebsiteCheckPreference(screen.context) {
                 wenkuWebsiteMessage(browse.checkWebsiteAccess(), webViewRecovery.hasPending())

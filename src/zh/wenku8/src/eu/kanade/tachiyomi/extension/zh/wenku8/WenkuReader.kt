@@ -176,7 +176,7 @@ internal class WenkuReader(
         currentCoroutineContext().ensureActive()
         val content = WenkuChapterParser.parse(document)
         currentCoroutineContext().ensureActive()
-        pages.confirmChapter(document)
+        pages.confirmPage(document, path)
         return cache.remember(path, content)
     }
 

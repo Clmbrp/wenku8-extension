@@ -10,30 +10,34 @@ internal const val WENKU_WEBVIEW_ACTION = "轻小说文库来源页 → 右上�
 /** One short-lived browser destination per source. Reading it never acknowledges recovery. */
 internal class WenkuWebViewRecovery(private val origin: HttpUrl, private val clock: TimeSource = TimeSource.Monotonic) {
     private data class Pending(
-        val request: HttpUrl?,
+        val request: HttpUrl,
         val page: HttpUrl,
         val open: HttpUrl,
         val probe: Boolean,
         val since: TimeMark,
     ) {
-        val isChapter = request?.encodedPath?.let(WENKU_CHAPTER_PATH::matches) == true || WENKU_CHAPTER_PATH.matches(page.encodedPath)
+        val isChapter = WENKU_CHAPTER_PATH.matches(request.encodedPath) || WENKU_CHAPTER_PATH.matches(page.encodedPath)
     }
 
     private val home = origin.newBuilder().encodedPath("/").query(null).fragment(null).build()
     private val login = home.resolve("/login.php")!!
     private var pending: Pending? = null
 
-    @Synchronized
-    fun entry(): HttpUrl = active()?.open ?: home
+    private var manualLogin: TimeMark? = null
 
     @Synchronized
-    fun hasPending(): Boolean = active() != null
+    fun entry(): HttpUrl = if (loginSelected()) login else active()?.open ?: home
 
     @Synchronized
-    fun prepareLogin(): Boolean {
-        active()?.let { return it.open == login }
-        pending = Pending(null, login, login, false, clock.markNow())
-        return true
+    fun hasPending(): Boolean = loginSelected() || active() != null
+
+    @Synchronized
+    fun loginSelected(): Boolean = manualLogin?.elapsedNow()?.let { it < 10.minutes } == true
+
+    @Synchronized
+    fun toggleLogin(): Boolean {
+        manualLogin = if (loginSelected()) null else clock.markNow()
+        return manualLogin != null
     }
 
     @Synchronized
@@ -42,7 +46,7 @@ internal class WenkuWebViewRecovery(private val origin: HttpUrl, private val clo
         val request = browserPage(start) ?: return
         val page = browserPage(at) ?: return
         active()?.let { current ->
-            if (probe && !current.probe) return
+            if (probe && !current.probe && current.request != request) return
             // Mihon uses the same chapter API for preloads and chapters explicitly opened by readers.
             if (current.isChapter && current.request != request) return
         }
@@ -51,13 +55,9 @@ internal class WenkuWebViewRecovery(private val origin: HttpUrl, private val clo
     }
 
     @Synchronized
-    fun succeeded(start: HttpUrl, at: HttpUrl, probe: Boolean, signedIn: Boolean) {
+    fun succeeded(start: HttpUrl, at: HttpUrl, signedIn: Boolean) {
+        if (signedIn) manualLogin = null
         val current = active() ?: return
-        if (current.request == null) {
-            if (signedIn) pending = null
-            return
-        }
-        if (probe && !current.probe) return
         val request = browserPage(start) ?: return
         if (request != current.request && request != current.page) return
         val page = browserPage(at) ?: return

@@ -237,15 +237,13 @@ internal fun wenkuRemoveLegacyWebViewPreference(preferences: SharedPreferences) 
     if (preferences.contains(key)) preferences.edit().remove(key).apply()
 }
 
-internal fun wenkuWebsiteLoginPreference(context: Context, prepareLogin: () -> Boolean): Preference = plainPreference(context).apply {
-    title = "首次登录网站（HTTPS）"
-    summary = "网站要求登录时会自动选中登录入口。若要提前登录，可点这里准备登录页。"
+internal fun wenkuWebsiteLoginPreference(context: Context, recovery: WenkuWebViewRecovery): Preference = plainPreference(context).apply {
+    title = "登录网站（HTTPS）"
+    val normal = "点击可将来源 WebView 临时切换到登录页，保留待验证页面。"
+    val selected = "$WENKU_WEBVIEW_ACTION，确认 HTTPS 后登录。再次点击此设置可返回原入口。"
+    summary = if (recovery.loginSelected()) selected else normal
     setOnPreferenceClickListener {
-        summary = if (prepareLogin()) {
-            "$WENKU_WEBVIEW_ACTION，确认地址是 HTTPS 后登录。"
-        } else {
-            "来源 WebView 已指向待处理的页面。请先打开并处理该页面。"
-        }
+        summary = if (recovery.toggleLogin()) selected else normal
         true
     }
 }

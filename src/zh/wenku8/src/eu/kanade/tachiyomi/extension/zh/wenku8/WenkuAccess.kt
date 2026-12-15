@@ -203,9 +203,10 @@ internal class WenkuPages(
         }
     }
 
-    fun confirmChapter(document: Document) {
+    fun confirmPage(document: Document, startPath: String) {
         val url = document.location().toHttpUrlOrNull() ?: return
-        recovery?.succeeded(url, url, probe = false, signedIn = WenkuErrors.showsSignedIn(document, origin))
+        val start = origin.resolve(startPath) ?: return
+        recovery?.succeeded(start, url, signedIn = WenkuErrors.showsSignedIn(document, origin))
     }
 
     private suspend fun load(start: HttpUrl, form: RequestBody? = null, retryOnRateLimit: Boolean = true, probe: Boolean = false): Document {
@@ -286,7 +287,9 @@ internal class WenkuPages(
                         context.ensureActive()
                         val signedIn = WenkuErrors.showsSignedIn(document, origin)
                         diagnostics?.acceptedHtml(signedIn)
-                        if (!WENKU_CHAPTER_PATH.matches(start.encodedPath)) recovery?.succeeded(start, url, probe, signedIn)
+                        if (!WENKU_CHAPTER_PATH.matches(start.encodedPath) && start.encodedPath != WenkuBrowse.TOPLIST) {
+                            recovery?.succeeded(start, url, signedIn)
+                        }
                         document
                     }
                 }

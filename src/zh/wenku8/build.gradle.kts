@@ -27,7 +27,7 @@ tasks.matching { it.name.startsWith("ksp") && it.name.endsWith("UnitTestKotlin")
 
 keiyoushi {
     name = "轻小说文库"
-    versionCode = 27
+    versionCode = 1
     contentWarning = ContentWarning.MIXED
     libVersion = "1.6"
 

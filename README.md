@@ -4,10 +4,10 @@
 
 ## 安装
 
-发布到 GitHub 的 `repo` 分支后，在 Mihon 的插件仓库管理页添加以下地址，刷新插件列表，搜索「轻小说文库」。
+发布到 GitHub 的 `main` 分支后，在 Mihon 的插件仓库管理页添加以下地址，刷新插件列表，搜索「轻小说文库」。
 
 ```text
-https://raw.githubusercontent.com/Clmbrp/wenku8-extension/repo/index.min.json
+https://raw.githubusercontent.com/Clmbrp/wenku8-extension/main/index.min.json
 ```
 
 也可将签名 APK 传到手机后直接打开安装。最低系统为 Android 8.0。插件标记为混合内容，列表可见性受宿主内容偏好影响。
@@ -24,7 +24,7 @@ https://raw.githubusercontent.com/Clmbrp/wenku8-extension/repo/index.min.json
 
 ## 构建与分发
 
-首发 APK 为 1.6.27（106027）。1.6 是 Mihon 接口版本，后续更新递增模块的 versionCode。独立发布编号 v1.0.1 用于标记发行包。
+首发 APK 为 1.6.1（106001）。1.6 是 Mihon 接口版本，后续更新递增模块的 versionCode。独立发布编号 v1.0.1 用于标记发行包。
 
 发布者需妥善离线备份根目录的 signingkey.jks 和 keystore.properties，禁止上传。需要 Android SDK Build Tools 37.0.0、Python 3 和项目 Gradle 环境。
 
@@ -33,7 +33,7 @@ https://raw.githubusercontent.com/Clmbrp/wenku8-extension/repo/index.min.json
 python3 scripts/package_repo.py
 ```
 
-脚本核对签名、包名、来源 ID 和版本后生成 build/wenku8-v1.0.1.zip。仅将 ZIP 根目录内的文件发布至 repo 分支，保留 apk 和 icon 子目录。发布后核对公网索引、图标、APK 签名，并用正式版 Mihon 测试添加仓库、安装、搜索、阅读和升级。
+脚本核对签名、包名、来源 ID 和版本后生成 build/wenku8-v1.0.1.zip。在 main 分支替换 APK 和图标，更新 repo.json 后运行 python3 scripts/gen-index.py 重新生成全部索引。发布后核对公网索引、图标、APK 签名，并用正式版 Mihon 测试添加仓库、安装、搜索、阅读和升级。
 
 ## 来源与许可
 

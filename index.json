@@ -2,10 +2,10 @@
   {
     "name": "Tachiyomi: 轻小说文库",
     "pkg": "eu.kanade.tachiyomi.extension.zh.wenku8",
-    "apk": "tachiyomi-zh.wenku8-v1.6.1.apk",
+    "apk": "tachiyomi-zh.wenku8-v1.6.2.apk",
     "lang": "zh",
-    "code": 106001,
-    "version": "1.6.1",
+    "code": 106002,
+    "version": "1.6.2",
     "nsfw": 1,
     "sources": [
       {

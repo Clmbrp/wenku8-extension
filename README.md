@@ -10,7 +10,7 @@
 https://raw.githubusercontent.com/Clmbrp/wenku8-extension/main/index.min.json
 ```
 
-也可以[直接下载 APK](apk/tachiyomi-zh.wenku8-v1.6.1.apk)。插件版本为 1.6.1，支持 Android 8.0 及以上。若旧测试包签名冲突，请先备份书架，仅卸载旧插件，再安装正式版。
+也可以[直接下载 APK](apk/tachiyomi-zh.wenku8-v1.6.2.apk)。插件版本为 1.6.2，支持 Android 8.0 及以上。若旧测试包签名冲突，请先备份书架，仅卸载旧插件，再安装正式版。
 
 ## 使用
 

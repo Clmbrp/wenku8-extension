@@ -31,10 +31,24 @@ class WenkuReadingStyleTest {
     private val standard = WenkuReadingStyle()
 
     @Test
+    fun `stacked slices preserve every line position including paragraph gaps`() {
+        val tops = intArrayOf(0, 105, 210, 315, 333, 438, 543, 648)
+        for (available in listOf(105, 220, 1000)) {
+            var offset = 0
+            for (page in wenkuPaginate(tops, available, available)) {
+                offset += page.topInset(157)
+                assertEquals(157 + tops[page.start], offset)
+                offset += page.height + page.bottomInset(tops.lastIndex, 20)
+            }
+            assertEquals(157 + tops.last() + 20, offset)
+        }
+    }
+
+    @Test
     fun `default sizes colors and paragraph structure match the verified style`() {
         val style = WenkuReadingStyle.fromPreferences(emptyMap<String, Any>(), dark = false)
         assertEquals(standard, style)
-        assertEquals(listOf(42, 52, 135, 0, 62, 1_000, 2_000), with(style) {
+        assertEquals(listOf(65, 75, 135, 0, 62, 1_000, 2_000), with(style) {
             listOf(bodySize, headingSize, lineSpacingPercent, paragraphGap, horizontalMargin, width, maxHeight)
         })
         assertEquals(0xFFFFFFFF.toInt(), style.backgroundColor)
@@ -68,10 +82,12 @@ class WenkuReadingStyleTest {
     @Test
     fun `custom integers validate boundaries and persist in the existing keys`() {
         val range = WenkuReadingStyle.BODY_RANGE
+        assertEquals(30..90, range)
+        assertEquals(35..100, WenkuReadingStyle.HEADING_RANGE)
         assertEquals(47, wenkuInteger(" 47 ", range))
         assertEquals(range.first, wenkuInteger(range.first.toString(), range))
         assertEquals(range.last, wenkuInteger(range.last.toString(), range))
-        for (invalid in listOf("29", "73", "12.5", "-45", "４９", "4 9", "9999999999", "")) assertNull(wenkuInteger(invalid, range))
+        for (invalid in listOf("29", "91", "12.5", "-45", "４９", "4 9", "9999999999", "")) assertNull(wenkuInteger(invalid, range))
         val settings = pref("body_size" to "47", "heading_size" to "63", "line_spacing" to "140", "paragraph_gap" to "27", "side_margin" to "71")
         val style = WenkuReadingStyle.fromPreferences(settings, dark = false)
         assertEquals(listOf(47, 63, 140, 27, 71), listOf(style.bodySize, style.headingSize, style.lineSpacingPercent, style.paragraphGap, style.horizontalMargin))
@@ -107,8 +123,8 @@ class WenkuReadingStyleTest {
         val variants = listOf(
             standard,
             WenkuReadingStyle.fromPreferences(pref("body_size" to "30"), dark = false),
-            WenkuReadingStyle.fromPreferences(pref("body_size" to "72"), dark = false),
-            standard.copy(headingSize = 88),
+            WenkuReadingStyle.fromPreferences(pref("body_size" to "90"), dark = false),
+            standard.copy(headingSize = 100),
             standard.copy(lineSpacingPercent = 115),
             standard.copy(paragraphGap = 18),
             standard.copy(horizontalMargin = 100),
@@ -123,7 +139,7 @@ class WenkuReadingStyleTest {
         }
         val defaultUrl = pages.first().url()
         assertNotEquals(defaultUrl, WenkuPageRef(key.copy(chapterPath = "/novel/0/42/102.htm"), 1, standard).url())
-        assertNull(WenkuPageRef.parse(defaultUrl.replace("/42-52-", "/999-52-").toHttpUrl()))
+        assertNull(WenkuPageRef.parse(defaultUrl.replace("/65-75-", "/999-75-").toHttpUrl()))
         assertNull(WenkuPageRef.parse(defaultUrl.replace("-WHITE-", "-MALFORMED-").toHttpUrl()))
         val old = WenkuPageRef(key, 1)
         assertEquals(old, WenkuPageRef.parse(old.url().toHttpUrl()))

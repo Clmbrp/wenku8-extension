@@ -22,7 +22,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal fun wenkuReadingStyle(preferences: SharedPreferences, context: Context): WenkuReadingStyle {
     val values = preferences.all
-    val night = WenkuNight.entries.firstOrNull { it.name == values[WENKU_STYLE_PREFIX + "night"] } ?: WenkuNight.OFF
+    val night = WenkuNight.entries.firstOrNull { it.name == values[WENKU_STYLE_PREFIX + "night"] } ?: WenkuNight.FOLLOW
     val dark = if (night == WenkuNight.FOLLOW) {
         val system = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         night.resolve(mihonNightMode(context), system)
@@ -183,7 +183,7 @@ internal fun wenkuReadingPreferences(screen: PreferenceScreen, preferences: Shar
     numbers("side_margin", "左右页边距", WenkuReadingStyle.SIDE_MARGINS, defaults.horizontalMargin, WenkuReadingStyle.MARGIN_RANGE, " px")
     list("paper", "背景颜色", WenkuPaper.entries.associate { it.name to it.label }, defaults.paper.name, colors, color = true)
     list("ink", "正文颜色", WenkuInk.entries.associate { it.name to it.label }, defaults.ink.name, colors, color = true)
-    list("night", "深色模式", WenkuNight.entries.associate { it.name to it.label }, WenkuNight.OFF.name, colors)
+    list("night", "深色模式", WenkuNight.entries.associate { it.name to it.label }, WenkuNight.FOLLOW.name, colors)
     storage(
         plainPreference(context).apply {
             title = "应用到已读章节"

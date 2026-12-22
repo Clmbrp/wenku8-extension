@@ -26,8 +26,8 @@ internal enum class WenkuNight(val label: String) {
 }
 
 internal data class WenkuReadingStyle(
-    val bodySize: Int = 42,
-    val headingSize: Int = 52,
+    val bodySize: Int = BODY_SIZES[1],
+    val headingSize: Int = HEADING_SIZES[1],
     val lineSpacingPercent: Int = 135,
     val paragraphGap: Int = 0,
     val horizontalMargin: Int = 62,
@@ -57,13 +57,13 @@ internal data class WenkuReadingStyle(
     }
 
     companion object {
-        val BODY_SIZES = listOf(34, 42, 56)
-        val HEADING_SIZES = listOf(42, 52, 72)
+        val BODY_SIZES = listOf(55, 65, 75)
+        val HEADING_SIZES = listOf(55, 75, 90)
         val LINE_SPACING = listOf(115, 135, 155, 175)
         val PARAGRAPH_GAPS = listOf(18, 0, 72)
         val SIDE_MARGINS = listOf(30, 46, 62, 80, 100)
-        val BODY_RANGE = 30..72
-        val HEADING_RANGE = 36..88
+        val BODY_RANGE = 30..90
+        val HEADING_RANGE = 35..100
         val LINE_RANGE = 110..180
         val PARAGRAPH_RANGE = 0..96
         val MARGIN_RANGE = 20..120
@@ -97,8 +97,8 @@ internal data class WenkuReadingStyle(
             fun customColor(key: String) = wenkuHexColor(settings[wenkuColorPreferenceKey(key, dark)] as? String)?.toRgb()
 
             return WenkuReadingStyle(
-                bodySize = choice("body_size", BODY_RANGE, 42),
-                headingSize = choice("heading_size", HEADING_RANGE, 52),
+                bodySize = choice("body_size", BODY_RANGE, BODY_SIZES[1]),
+                headingSize = choice("heading_size", HEADING_RANGE, HEADING_SIZES[1]),
                 lineSpacingPercent = choice("line_spacing", LINE_RANGE, 135),
                 paragraphGap = choice("paragraph_gap", PARAGRAPH_RANGE, 0),
                 horizontalMargin = choice("side_margin", MARGIN_RANGE, 62),

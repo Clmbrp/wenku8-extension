@@ -39,7 +39,7 @@ internal class WenkuReader(
     private val origin: HttpUrl,
     private val cache: WenkuTextCache,
     private val readStyle: () -> WenkuReadingStyle = { WenkuReadingStyle() },
-    private val graphics: (WenkuReadingStyle?) -> WenkuPageGraphics = { style -> WenkuTextRenderer(style ?: WenkuReadingStyle(), legacy = style == null) },
+    private val graphics: (WenkuReadingStyle?) -> WenkuPageGraphics = { style -> WenkuTextRenderer(style ?: WenkuReadingStyle(bodySize = 42, headingSize = 52), legacy = style == null) },
     private val fetchIllustration: suspend (String) -> ByteArray,
 ) {
     private sealed interface RenderPage {

@@ -14,7 +14,10 @@ import android.text.style.LineHeightSpan
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 
-internal data class WenkuLinePage(val start: Int, val end: Int, val height: Int)
+internal data class WenkuLinePage(val start: Int, val end: Int, val height: Int) {
+    fun topInset(firstInset: Int) = if (start == 0) firstInset else 0
+    fun bottomInset(lineCount: Int, margin: Int) = if (end == lineCount) margin else 0
+}
 
 /** Line tops include the bottom of the final line. Each line belongs to exactly one page. */
 internal fun wenkuPaginate(lineTops: IntArray, firstHeight: Int, pageHeight: Int): List<WenkuLinePage> {
@@ -48,8 +51,9 @@ internal class WenkuTextRenderer(internal val style: WenkuReadingStyle = WenkuRe
         override fun png(index: Int): ByteArray {
             val page = pages.getOrNull(index) ?: throw IOException("阅读页不存在，请重新打开章节")
             val pageHeading = heading.takeIf { index == 0 }
-            val bodyTop = topMargin(pageHeading) + headingHeight(pageHeading)
-            val height = bodyTop + page.height + edgeMargin
+            // Interior slices already include line spacing from the shared StaticLayout.
+            val bodyTop = page.topInset(topMargin(pageHeading) + headingHeight(pageHeading))
+            val height = bodyTop + page.height + page.bottomInset(body.lineCount, edgeMargin)
             if (height !in 1..style.maxHeight) throw IOException("阅读页超出图片尺寸限制")
             val bitmap = Bitmap.createBitmap(style.width, height, Bitmap.Config.ARGB_8888)
             try {

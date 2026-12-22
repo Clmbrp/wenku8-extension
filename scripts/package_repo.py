@@ -30,7 +30,7 @@ with ZipFile(apk) as z:
         raise SystemExit("Unexpected content in APK")
 meta = dict(name="轻小说文库", shortName="文库", website="https://github.com/Clmbrp/wenku8-extension",
             signingKeyFingerprint=fingerprint)
-index = [dict(name="Tachiyomi: 轻小说文库", pkg=pkg, apk=apk.name, lang="zh", code=code,
+index = [dict(name="Tachiyomi: " + info["name"], pkg=pkg, apk=apk.name, lang="zh", code=code,
               version=version, nsfw=int(info["contentWarning"] != 0), sources=[dict(source, id=str(source["id"]))])]
 
 def encode(data):
